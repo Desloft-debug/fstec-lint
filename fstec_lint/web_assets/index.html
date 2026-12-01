@@ -22,15 +22,14 @@
 </header>
 <div class="layout">
   <nav aria-label="Разделы" class="navigation">
-    <a href="#setup" data-tab="setup"><span aria-hidden="true">01</span> Новая проверка</a>
-    <a href="#results" data-tab="results"><span aria-hidden="true">02</span> Результат</a>
-    <a href="#rules" data-tab="rules"><span aria-hidden="true">03</span> Правила</a>
+    <a href="#setup" data-tab="setup">Новая проверка</a>
+    <a href="#results" data-tab="results">Результат</a>
+    <a href="#rules" data-tab="rules">Правила</a>
   </nav>
   <main id="main" tabindex="-1">
     <div id="session-error" class="notice error" role="alert" hidden></div>
     <section id="setup" class="view" aria-labelledby="setup-title">
       <h1 id="setup-title">Новая проверка</h1>
-      <p class="lede">Проверьте конфигурацию отдельного файла или проекта целиком.</p>
       <form id="scan-form">
         <div class="surface form-panel">
           <div class="path-field">
@@ -66,7 +65,7 @@
           <button class="primary" id="export-button">Скачать отчёт</button>
         </form>
       </div>
-      <p id="expired-finding" class="notice" role="status" hidden>Эта находка относится к другой проверке. Ниже последний результат этого сеанса.</p>
+      <p id="expired-finding" class="notice" role="status" hidden>Эта находка из другой проверки. Показан последний результат.</p>
       <p id="export-error" class="notice error" role="alert" hidden></p>
       <div id="empty-result" class="surface placeholder">Сначала запустите <a href="#setup">новую проверку</a>.</div>
       <div id="result-body" hidden>
@@ -96,7 +95,6 @@
     </section>
     <section id="rules" class="view" aria-labelledby="rules-title" hidden>
       <h1 id="rules-title">Правила</h1>
-      <p class="lede">Условия проверок, рекомендации и меры ФСТЭК.</p>
       <div class="surface findings">
         <div class="filters catalogue">
           <div class="field"><label for="rule-search">Поиск по правилам</label><input id="rule-search" type="search" placeholder="Например, C001 или PostgreSQL"></div>

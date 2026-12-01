@@ -98,21 +98,21 @@ def render(findings: list[Finding] | ScanResult, title: str = "fstec-lint report
 <title>{escape(title)}</title>
 <style>
   * {{ box-sizing: border-box; }}
-  body {{ font-family: system-ui, "Segoe UI", sans-serif; margin: 0; background:#f2f5f8; color:#142537; }}
+  body {{ font-family: "Segoe UI", system-ui, sans-serif; margin: 0; background:#f2f5fa; color:#142537; }}
   main {{ max-width: 1400px; margin:auto; padding:clamp(1rem, 3vw, 2.5rem); }}
   header, .panel {{ background:white; padding:clamp(1rem, 2vw, 1.5rem); border:1px solid #dce6ee; border-radius:14px; }}
-  header {{ border-top:5px solid #1b5971; }}
+  header {{ border-top:5px solid #235aab; }}
   h1 {{ margin:0 0 .65rem; font-size:clamp(1.35rem,3vw,2rem); overflow-wrap:anywhere; }}
   h2 {{ margin:.2rem 0 .8rem; font-size:1.15rem; }}
   p {{ margin:.4rem 0; }}
-  a {{ color:#15556d; }}
+  a {{ color:#1d4e96; }}
   .status {{ display:inline-block; padding:.35rem .65rem; border-radius:6px; font-weight:650; }}
   .partial {{ background:#fff1db; color:#773f00; }}
-  .ready {{ background:#e7f2ed; color:#285344; }}
+  .ready {{ background:#e4eefc; color:#1d4e96; }}
   .subtitle, small, .count {{ color:#496071; }}
   .summary {{ display:grid; grid-template-columns:repeat(auto-fit, minmax(125px,1fr)); gap:.7rem; margin:1rem 0; }}
   .card {{ display:block; text-decoration:none; color:#182d3b; background:white; border:1px solid #dce6ee; border-top:3px solid var(--accent); border-radius:9px; padding:.8rem; }}
-  .card:focus-visible, .card:hover {{ outline:2px solid #1b5971; }}
+  .card:focus-visible, .card:hover {{ outline:2px solid #235aab; }}
   .num {{ display:block; font-size:1.6rem; font-weight:700; }}
   .panel, details {{ margin-top:.8rem; }}
   summary {{ cursor:pointer; font-weight:650; }}
@@ -121,7 +121,7 @@ def render(findings: list[Finding] | ScanResult, title: str = "fstec-lint report
   table {{ min-width:760px; width:100%; border-collapse:collapse; }}
   th, td {{ text-align:left; padding:.55rem; border-bottom:1px solid #dce6ee; vertical-align:top; font-size:.87rem; overflow-wrap:anywhere; }}
   th {{ color:#40586a; background:#eef3f7; font-size:.8rem; }}
-  tr:target {{ background:#e4f2f7; }}
+  tr:target {{ background:#e4eefc; }}
   .badge {{ color:white; padding:.13rem .38rem; border-radius:4px; font-size:.7rem; font-weight:700; white-space:nowrap; }}
   .empty {{ text-align:center; color:#496071; padding:1rem; }}
   .notes {{ color:#40586a; }}
