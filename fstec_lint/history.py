@@ -517,6 +517,31 @@ def _check_junit_totals(root: ET.Element, states: dict[ET.Element, str]) -> None
                     raise HistoryError("сводка JUnit не совпадает со статусами отдельных тестов")
 
 
+_JUNIT_EXECUTION = {"run", "completed"}
+_JUNIT_NOT_EXECUTED = {"notrun", "skipped", "disabled", "suppressed"}
+
+
+def _junit_status(case: ET.Element) -> str:
+    states = {child.tag for child in case}
+    known = {"skipped", "failure", "error", "properties", "system-out", "system-err"}
+    children = states & {"skipped", "failure", "error"}
+    if states - known or len(children) > 1:
+        raise HistoryError("неоднозначный или неподдерживаемый статус теста JUnit")
+    flags = {case.attrib[key].strip().lower() for key in ("status", "result") if key in case.attrib}
+    if flags - (_JUNIT_EXECUTION | _JUNIT_NOT_EXECUTED):
+        raise HistoryError("неподдерживаемый атрибут статуса теста JUnit")
+    explicit_skip = bool(flags & _JUNIT_NOT_EXECUTED)
+    if explicit_skip and (children & {"failure", "error"} or "completed" in flags):
+        raise HistoryError("противоречивый статус выполнения теста JUnit")
+    if explicit_skip or "skipped" in children:
+        return "skip"
+    if "error" in children:
+        return "unavailable"
+    if "failure" in children:
+        return "fail"
+    return "pass"
+
+
 def read_junit(path: Path) -> list[Record]:
     try:
         raw = read_regular_bytes(path, MAX_JUNIT_BYTES + 1)
@@ -536,19 +561,7 @@ def read_junit(path: Path) -> list[Record]:
     for case in root.iter("testcase"):
         name = _label(case.attrib.get("name", ""))
         scope = _label(case.attrib.get("classname") or ".", 1024)
-        states = {child.tag for child in case}
-        known = {"skipped", "failure", "error", "properties", "system-out", "system-err"}
-        if states - known or len(states & {"skipped", "failure", "error"}) > 1:
-            raise HistoryError("неоднозначный или неподдерживаемый статус теста JUnit")
-        status = (
-            "unavailable"
-            if "error" in states
-            else "fail"
-            if "failure" in states
-            else "skip"
-            if "skipped" in states
-            else "pass"
-        )
+        status = _junit_status(case)
         key = (scope, name)
         if key in keys or len(rows) >= MAX_CHECKS:
             raise HistoryError("повторяющееся имя теста или превышен лимит наблюдений")

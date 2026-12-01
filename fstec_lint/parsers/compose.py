@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+from bisect import bisect_left, bisect_right
+from collections import defaultdict
+from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
 
@@ -47,6 +50,32 @@ class _BoundedLoader(yaml.SafeLoader):
         self._depth = 0
         self._nodes = 0
         self._aliases = 0
+        self.comment_offsets: dict[int, int] = {}
+
+    def scan_to_next_token(self) -> None:
+        # PyYAML calls this between tokens, never inside a quoted/block scalar.
+        # Preserve its whitespace, BOM and simple-key behavior.
+        if self.index == 0 and self.peek() == "\ufeff":
+            self.forward()
+        while True:
+            while self.peek() == " ":
+                self.forward()
+            if self.peek() == "#":
+                self.comment_offsets[self.line + 1] = self.column
+                while self.peek() not in "\0\r\n\x85\u2028\u2029":
+                    self.forward()
+            if not self.scan_line_break():
+                break
+            if not self.flow_level:
+                self.allow_simple_key = True
+
+    def scan_block_scalar_ignored_line(self, start_mark: Any) -> None:
+        offset = 0
+        while self.peek(offset) == " ":
+            offset += 1
+        if self.peek(offset) == "#":
+            self.comment_offsets[self.line + 1] = self.column + offset
+        super().scan_block_scalar_ignored_line(start_mark)
 
     def compose_node(self, parent: Any, index: Any) -> Any:
         if self.check_event(yaml.AliasEvent):
@@ -222,6 +251,29 @@ def _guard_merges(root: Any) -> None:
         expanded(mapping, 1)
 
 
+class SpanIndex:
+    """Index field spans once per service and limit lookups to nearby overlaps."""
+
+    def __init__(self, spans: Iterable[tuple[int, int]], comments: Iterable[int]) -> None:
+        self.spans = sorted(spans)
+        self.starts = [span[0] for span in self.spans]
+        self.max_ends: list[int] = []
+        high = 0
+        for _, end in self.spans:
+            high = max(high, end)
+            self.max_ends.append(high)
+        # A comment can exempt only its own line or the immediately following one.
+        self.lines = sorted({target for comment in comments for target in (comment, comment + 1)})
+
+    def candidate_lines(self, line: int) -> list[int]:
+        low = bisect_left(self.max_ends, line)
+        high = bisect_right(self.starts, line)
+        end = max((stop for _, stop in self.spans[low:high] if stop >= line), default=0)
+        if not end:
+            return []
+        return self.lines[bisect_left(self.lines, self.starts[low]) : bisect_right(self.lines, end)]
+
+
 class ComposeFile(dict[str, Any]):
     """Разобранный compose-файл, помнящий строки объявлений.
 
@@ -241,6 +293,22 @@ class ComposeFile(dict[str, Any]):
         # значения). Конец нужен подавлению: комментарий пишут не только
         # у 'ports:', но и у конкретной строки внутри списка портов.
         self.key_spans: dict[tuple[str, str], tuple[int, int]] = {}
+        self.comment_offsets: dict[int, int] = {}
+        self._span_indexes: dict[str, SpanIndex] = {}
+
+    def index_spans(self, offsets: dict[int, int]) -> None:
+        self.comment_offsets = offsets
+        by_service: dict[str, list[tuple[int, int]]] = defaultdict(list)
+        for (service, _field), span in self.key_spans.items():
+            by_service[service].append(span)
+        # Share only the relevant slice of sorted comment lines with each index.
+        markers = sorted(offsets)
+        for service, spans in by_service.items():
+            lo = min(start for start, _ in spans)
+            hi = max(end for _, end in spans)
+            self._span_indexes[service] = SpanIndex(
+                spans, markers[bisect_left(markers, lo - 1) : bisect_right(markers, hi)]
+            )
 
     def service_line(self, name: str) -> int | None:
         return self.service_lines.get(name)
@@ -267,10 +335,8 @@ class ComposeFile(dict[str, Any]):
         lines: set[int] = set()
         if (header := self.service_lines.get(service)) is not None:
             lines.add(header)
-        if line is not None:
-            for (name, _key), (start, end) in self.key_spans.items():
-                if name == service and start <= line <= end:
-                    lines.update(range(start, end + 1))
+        if line is not None and (index := self._span_indexes.get(service)) is not None:
+            lines.update(index.candidate_lines(line))
         return tuple(sorted(lines))
 
 
@@ -397,4 +463,5 @@ def _parse_compose_text(text: str, *, overlay: bool = False) -> ComposeFile:
 
     compose = ComposeFile(mapping)
     compose.service_lines, compose.key_spans = lines, spans
+    compose.index_spans(loader.comment_offsets)
     return compose

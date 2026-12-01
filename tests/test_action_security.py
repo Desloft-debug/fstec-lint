@@ -99,3 +99,49 @@ python() {
     else:
         assert not (tmp_path / "outputs.txt").exists()
         assert report.exists() == (status == 99)
+
+
+def test_action_installer_uses_isolation_and_runner_directory(tmp_path):
+    bash = shutil.which("bash")
+    if bash is None or os.name == "nt":
+        pytest.skip("Bash mock exercised in the Linux test matrix")
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    runner = tmp_path / "runner temp"
+    runner.mkdir()
+    captured = tmp_path / "calls.txt"
+    trusted = tmp_path / "selected copy"
+    trusted.mkdir()
+    env = {
+        **os.environ,
+        "RUNNER_TEMP": str(runner),
+        "ACTION_PATH": str(trusted),
+        "CAPTURE": str(captured),
+    }
+    env.pop("BASH_ENV", None)
+    env.pop("ENV", None)
+    mock = 'python() { printf "%s\n" "$PWD" "$@" "END" >> "$CAPTURE"; }\n'
+    proc = subprocess.run(
+        [bash, "--noprofile", "--norc", "-c", mock + _steps()[0]["run"]],
+        cwd=workspace,
+        env=env,
+        capture_output=True,
+        timeout=10,
+    )
+    assert proc.returncode == 0, proc.stderr
+    install, version, _ = captured.read_text().split("END\n")
+    first, second = install.splitlines(), version.splitlines()
+    assert Path(first[0]).parent == runner
+    assert first[0] == second[0]
+    assert first[1:] == [
+        "-I",
+        "-m",
+        "pip",
+        "install",
+        "-c",
+        str(trusted / "constraints.txt"),
+        "--",
+        str(trusted),
+    ]
+    assert second[1:] == ["-I", "-m", "fstec_lint", "--version"]
+    assert not Path(first[0]).exists()

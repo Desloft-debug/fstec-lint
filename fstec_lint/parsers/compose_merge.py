@@ -10,13 +10,14 @@ from __future__ import annotations
 import os
 import re
 import stat
+from bisect import bisect_left, bisect_right
 from collections.abc import Sequence
 from ipaddress import ip_address
 from pathlib import Path
 from typing import Any
 
 from .base import BoundedReader, SourceLine
-from .compose import MAX_FILE_BYTES, ComposeFile, ComposeMergeError, _parse_compose_text
+from .compose import MAX_FILE_BYTES, ComposeFile, ComposeMergeError, SpanIndex, _parse_compose_text
 
 MAX_OVERLAY_FILES = 8
 _TOP_MAPS = frozenset({"configs", "models", "networks", "secrets", "volumes"})
@@ -67,6 +68,18 @@ class MergedComposeFile(ComposeFile):
         self._fields: dict[tuple[str, str], _FieldSpan] = {}
         self._entry_fields: dict[tuple[str, str], dict[_EntryKey, _FieldSpan]] = {}
         self._source_spans: dict[tuple[str, str], set[tuple[int, int]]] = {}
+        self.layer_comments: dict[str, dict[int, int]] = {}
+        self._layer_indexes: dict[tuple[str, str], SpanIndex] = {}
+
+    def index_layers(self) -> None:
+        by_source = {name: sorted(offsets) for name, offsets in self.layer_comments.items()}
+        for key, spans in self._source_spans.items():
+            markers = by_source[key[0]]
+            low = min(start for start, _ in spans)
+            high = max(end for _, end in spans)
+            self._layer_indexes[key] = SpanIndex(
+                spans, markers[bisect_left(markers, low - 1) : bisect_right(markers, high)]
+            )
 
     def remember(self, layer: ComposeFile, path: Path, name: str, field: str | None = None) -> None:
         source = str(path)
@@ -121,9 +134,9 @@ class MergedComposeFile(ComposeFile):
         result = set()
         if header := self._service_headers.get((line.file, service)):
             result.add(header)
-        for start, end in self._source_spans.get((line.file, service), ()):
-            if start <= line <= end:
-                result.update(range(start, end + 1))
+        if (index := self._layer_indexes.get((line.file, service))) is not None:
+            result.add(int(line))
+            result.update(index.candidate_lines(line))
         return tuple(sorted(result))
 
 
@@ -131,8 +144,9 @@ def _network_path(path: Path) -> bool:
     return path.as_posix().startswith(("//", "\\\\"))
 
 
-def _local_path(path: Path, root: Path) -> Path:
-    if _network_path(path) or (path.drive and not path.is_absolute()):
+def local_compose_path(path: Path, root: Path) -> Path:
+    """Validate a layer under the already-resolved local root without following links."""
+    if _network_path(path) or (path.anchor and not path.is_absolute()):
         raise ComposeMergeError("ожидался локальный абсолютный или относительный путь Compose")
     absolute = Path(os.path.abspath(path if path.is_absolute() else root / path))
     if not absolute.is_relative_to(root):
@@ -140,7 +154,10 @@ def _local_path(path: Path, root: Path) -> Path:
     # Do not follow links/junctions before containment, including links to
     # remote shares. The actual read separately verifies the opened handle.
     node = root
-    for component in absolute.relative_to(root).parts:
+    parts = absolute.relative_to(root).parts
+    if not parts:
+        raise ComposeMergeError("ожидался обычный файл Compose")
+    for i, component in enumerate(parts):
         node = node / component
         details = node.lstat()
         reparse = getattr(details, "st_file_attributes", 0) & getattr(
@@ -148,6 +165,10 @@ def _local_path(path: Path, root: Path) -> Path:
         )
         if stat.S_ISLNK(details.st_mode) or reparse:
             raise ComposeMergeError("ссылки и точки повторного разбора Compose не поддерживаются")
+        if i < len(parts) - 1 and not stat.S_ISDIR(details.st_mode):
+            raise ComposeMergeError("ожидался каталог в пути Compose")
+        if i == len(parts) - 1 and not stat.S_ISREG(details.st_mode):
+            raise ComposeMergeError("ожидался обычный файл Compose")
     return absolute
 
 
@@ -340,11 +361,14 @@ def parse_compose_files(paths: Sequence[Path], scan_root: Path) -> ComposeFile:
     boundary = scan_root.resolve(strict=True)
     if _network_path(boundary):
         raise ComposeMergeError("ожидался локальный корень Compose")
-    local = tuple(_local_path(path, boundary) for path in paths)
+    local = tuple(local_compose_path(path, boundary) for path in paths)
     if len(set(local)) != len(local):
         raise ComposeMergeError("файлы наложения Compose должны быть различными")
     reader = BoundedReader(boundary, max_bytes=MAX_FILE_BYTES)
     merged = MergedComposeFile(local)
     for path in local:
-        _add_layer(_parse_compose_text(reader.read(path), overlay=True), merged, path)
+        layer = _parse_compose_text(reader.read(path), overlay=True)
+        merged.layer_comments[str(path)] = layer.comment_offsets
+        _add_layer(layer, merged, path)
+    merged.index_layers()
     return merged

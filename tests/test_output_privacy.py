@@ -5,6 +5,7 @@ import os
 import subprocess
 import sys
 from dataclasses import asdict
+from pathlib import Path
 
 import pytest
 from integration_helpers import displayed_path, displayed_uri
@@ -155,7 +156,7 @@ def test_baseline_api_and_saved_file_are_safe(tmp_path, capsys, case):
     payload = json.loads(raw)
     assert len(payload["findings"]) == 1
     assert payload["findings"][0]["rule_id"] == rule_id
-    assert payload["findings"][0]["file"] == displayed_path(path)
+    assert payload["findings"][0]["file"] == Path(displayed_path(path)).as_posix()
     known = baseline.load(saved)
     assert baseline.apply(findings, known) == ([], 1)
     # Inspect actual read/write surfaces as well as render(), not a print-only mask.

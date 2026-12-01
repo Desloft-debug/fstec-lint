@@ -27,6 +27,26 @@ class SshdConfig(ConfigMap):
     def __init__(self) -> None:
         super().__init__()
         self.matches: list[MatchBlock] = []
+        self.comment_offsets: dict[str, dict[int, int]] = {}
+
+
+def _comment_offset(line: str) -> int | None:
+    """Recognize the same quote and escape contexts as the sshd tokenizer."""
+    quote = ""
+    escaped = False
+    for i, char in enumerate(line):
+        if escaped:
+            escaped = False
+        elif char == chr(92) and quote != "'":
+            escaped = True
+        elif quote:
+            if char == quote:
+                quote = ""
+        elif char in ("'", '"'):
+            quote = char
+        elif char == "#":
+            return i
+    return None
 
 
 def parse_sshd_config(path: Path, scan_root: Path | None = None) -> SshdConfig:
@@ -43,7 +63,10 @@ def parse_sshd_config(path: Path, scan_root: Path | None = None) -> SshdConfig:
         resolved = reader.checked(file)
         text = reader.read(resolved, stack)
         stack = (*stack, resolved)
+        offsets = config.comment_offsets.setdefault(str(resolved), {})
         for lineno, raw_line in enumerate(text.splitlines(), start=1):
+            if "#" in raw_line and (offset := _comment_offset(raw_line)) is not None:
+                offsets[lineno] = offset
             try:
                 words = shlex.split(raw_line, comments=True, posix=True)
             except ValueError:

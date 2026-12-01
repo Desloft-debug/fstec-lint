@@ -113,7 +113,7 @@ def test_inline_comment_accepts_globs(tmp_path):
 
 def test_suppression_map_covers_own_and_next_line(tmp_path):
     path = tmp_path / "docker-compose.yml"
-    path.write_text("a\n# fstec-lint: ignore C001\nb\n", encoding="utf-8")
+    path.write_text("services:\n# fstec-lint: ignore C001\n  db: {}\n", encoding="utf-8")
 
     suppressions = inline_suppressions(path)
 
