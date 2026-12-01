@@ -31,16 +31,17 @@ from .parsers.compose import (
     _BoundedLoader,
     _guard_graph,
     _guard_merges,
+    _parse_compose_text,
     parse_compose,
 )
-from .parsers.compose_merge import ComposeMergeError, parse_compose_files
-from .parsers.dockerfile import parse_dockerfile
+from .parsers.compose_merge import ComposeMergeError, MergedComposeFile, parse_compose_files
+from .parsers.dockerfile import DockerInstructions, parse_dockerfile
 from .parsers.dotenv import EnvFile, parse_dotenv
 from .parsers.linux import parse_login_defs, parse_pwquality, parse_rsyslog, parse_useradd_defaults
 from .parsers.nginx import NginxConfig, parse_nginx
 from .parsers.postfix import parse_postfix_main
 from .parsers.postgres import HBARecords, PostgreSQLConfig, parse_pg_hba, parse_postgresql_conf
-from .parsers.sshd import parse_sshd_config
+from .parsers.sshd import SshdConfig, parse_sshd_config
 from .parsers.systemd import SystemdDropInError, parse_systemd_unit
 from .pdn import in_base_set
 
@@ -94,7 +95,10 @@ CheckFn = Callable[[Any], CheckResults]
 # строки, и над ней (в YAML хвост не всегда читаем).
 #   ports: ["5432:5432"]  # fstec-lint: ignore C005
 #   # fstec-lint: ignore
-SUPPRESSION_RE = re.compile(r"fstec-lint:\s*ignore(?P<rules>[A-Za-z0-9,*\s]*)", re.IGNORECASE)
+SUPPRESSION_RE = re.compile(
+    r"#[ \t]*fstec-lint:[ \t]*ignore(?:[ \t]+(?P<rules>[A-Za-z0-9,* \t]+))?[ \t]*\Z",
+    re.IGNORECASE,
+)
 
 
 @dataclass(frozen=True)
@@ -273,13 +277,14 @@ def inline_suppressions(
     Пустой набор означает «подавить любое правило на этой строке».
     Комментарий действует на свою строку и на следующую.
     """
-    # Parsers that know the grammar may supply zero-based offsets of actual
-    # comment markers, keyed by one-based physical line number. Without them,
-    # retain the existing behavior for currently supported formats.
+    # Parser offsets identify real comments. Formats without this metadata
+    # accept whole-line directives only.
     data = BoundedReader(scan_root or path.parent).read(path).encode("utf-8")
     if len(data) > MAX_FILE_BYTES:
         raise ValueError("suppression resource limit exceeded")
     text = data.decode("utf-8")
+    if comment_offsets is None and _matches_any(path.name, COMPOSE_FILE_PATTERNS):
+        comment_offsets = _parse_compose_text(text).comment_offsets
 
     suppressions: dict[int, set[str]] = {}
     for lineno, line in enumerate(text.splitlines(), start=1):
@@ -290,10 +295,12 @@ def inline_suppressions(
             if offset < 0 or offset >= len(line) or line[offset] != "#":
                 raise ValueError("invalid comment offset")
             line = line[offset:]
-        match = SUPPRESSION_RE.search(line)
+        else:
+            line = line.lstrip()
+        match = SUPPRESSION_RE.fullmatch(line)
         if match is None:
             continue
-        raw = match.group("rules").replace(",", " ").split()
+        raw = (match.group("rules") or "").replace(",", " ").split()
         rules = {token.upper() for token in raw}
         for target in (lineno, lineno + 1):
             if not rules:
@@ -363,42 +370,57 @@ def _candidate_files(
         _report(OSError(0, "path outside scan root or cannot resolve", str(path)))
         return False
 
-    ancestry: dict[Path, tuple[Path, ...]] = {root: (boundary,)}
+    pending: list[tuple[Path, tuple[Path, ...]]] = [(root, (boundary,))]
     visited_entries = 0
-    for dirpath, dirnames, filenames in os.walk(root, onerror=_report):
-        current = Path(dirpath)
-        visited_entries += len(dirnames) + len(filenames)
-        if visited_entries > MAX_SCAN_ENTRIES:
-            _report(OSError(0, "scan entry limit exceeded", str(current)))
-            break
-        if len(current.relative_to(root).parts) >= MAX_SCAN_DEPTH and dirnames:
+    while pending:
+        current, parents = pending.pop()
+        if current != root and (current.is_symlink() or not contained(current)):
+            continue
+        dirnames: list[tuple[str, bool]] = []
+        filenames: list[str] = []
+        too_deep = False
+        at_limit = len(current.relative_to(root).parts) >= MAX_SCAN_DEPTH
+        try:
+            with os.scandir(current) as entries:
+                for entry in entries:
+                    visited_entries += 1
+                    if visited_entries > MAX_SCAN_ENTRIES:
+                        _report(OSError(0, "scan entry limit exceeded", str(current)))
+                        return candidates
+                    if entry.is_dir():
+                        if at_limit:
+                            too_deep = True
+                        else:
+                            dirnames.append((entry.name, entry.is_symlink()))
+                    else:
+                        filenames.append(entry.name)
+        except OSError as exc:
+            _report(exc)
+            continue
+        if too_deep:
             _report(OSError(0, "scan directory depth limit exceeded", str(current)))
-            dirnames[:] = []
-        # Обрезаем дерево на месте: в node_modules и .git незачем заходить.
-        dirnames[:] = [
-            d
-            for d in dirnames
-            if d not in DEFAULT_EXCLUDED_DIRS
-            and not (production_only and d in PRODUCTION_EXCLUDED_DIRS)
-            and not _is_excluded(d, (current / d).relative_to(root).as_posix(), exclude)
-            and contained(current / d)
-        ]
-        dirnames.sort()
+
         children = []
-        for name in dirnames:
+        for name, symlink in sorted(dirnames):
             path = current / name
+            if (
+                name in DEFAULT_EXCLUDED_DIRS
+                or (production_only and name in PRODUCTION_EXCLUDED_DIRS)
+                or _is_excluded(name, path.relative_to(root).as_posix(), exclude)
+                or not contained(path)
+            ):
+                continue
             try:
                 resolved = path.resolve(strict=True)
             except (OSError, RuntimeError):
                 _report(OSError(0, "cannot resolve directory", str(path)))
                 continue
-            parents = ancestry[current]
             if resolved in parents:
                 _report(OSError(0, "directory cycle", str(path)))
                 continue
-            ancestry[path] = (*parents, resolved)
-            children.append(name)
-        dirnames[:] = children
+            if not symlink:
+                children.append((path, (*parents, resolved)))
+        pending.extend(reversed(children))
         for filename in sorted(filenames):
             path = current / filename
             if _is_excluded(filename, path.relative_to(root).as_posix(), exclude):
@@ -647,13 +669,13 @@ def _run_registry(
                     )
                     continue
                 if finding.file not in suppression_cache:
-                    offsets = (
-                        data.comment_offsets
-                        if isinstance(data, EnvFile) and origin == path
-                        else data.comment_offsets.get(str(origin.resolve()), {})
-                        if isinstance(data, (NginxConfig, PostgreSQLConfig, HBARecords))
-                        else None
-                    )
+                    offsets: Mapping[int, int] | None = None
+                    if isinstance(data, MergedComposeFile):
+                        offsets = data.layer_comments.get(str(origin), {})
+                    elif isinstance(data, (EnvFile, ComposeFile, DockerInstructions)):
+                        offsets = data.comment_offsets if origin == path else {}
+                    elif isinstance(data, (NginxConfig, PostgreSQLConfig, HBARecords, SshdConfig)):
+                        offsets = data.comment_offsets.get(str(origin.resolve()), {})
                     suppression_cache[finding.file] = inline_suppressions(
                         origin, comment_offsets=offsets, scan_root=boundary
                     )
@@ -680,6 +702,7 @@ def _run_registry(
                         message=f"не удалось прочитать подавления: {_describe(exc)}",
                     )
                 )
+                result.findings.append(finding)
                 result.findings.append(finding)
 
 

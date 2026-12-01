@@ -12,7 +12,7 @@ import json
 import re
 from pathlib import Path
 
-from .models import Finding
+from .models import Finding, fingerprint_path
 from .parsers.base import read_regular_bytes
 
 # 3: адрес D002/D005 при усечении получил хвост-хеш полного текста
@@ -37,7 +37,7 @@ def render(findings: list[Finding]) -> str:
         (
             {
                 "rule_id": f.rule.id,
-                "file": f.relative_file(),
+                "file": fingerprint_path(f.relative_file()),
                 "location": f.location,
             }
             for f in findings
@@ -93,7 +93,7 @@ def _legacy_matches(findings: list[Finding], scan_root: Path) -> dict[str, list[
             old = old_locations.get(finding.line or 0)
             current = current_locations.get((finding.rule.id, finding.line or 0))
             if old is not None and current == finding.location:
-                key = f"{finding.rule.id}|{finding.relative_file().replace(chr(92), '/')}|{old}"
+                key = f"{finding.rule.id}|{fingerprint_path(finding.relative_file())}|{old}"
                 matches.setdefault(key, []).append(finding.fingerprint())
     return matches
 
@@ -196,8 +196,17 @@ def load(
                             "baseline: не удалось проверить старые записи; "
                             "используйте --write-baseline"
                         ) from None
-                file = entry["file"].replace("\\", "/")
-                candidates = legacy.get(f"{entry['rule_id']}|{file}|{entry['location']}", [])
+                file = fingerprint_path(entry["file"])
+                # Only old textual locations need cross-platform migration.
+                # A pre-existing Windows baseline may store native separators.
+                possible_paths = {file, file.replace(chr(92), "/")}
+                candidates = [
+                    fingerprint
+                    for candidate in possible_paths
+                    for fingerprint in legacy.get(
+                        f"{entry['rule_id']}|{candidate}|{entry['location']}", []
+                    )
+                ]
                 if len(candidates) == 1:
                     fingerprints.add(candidates[0])
                     continue
@@ -205,7 +214,7 @@ def load(
                 "baseline: устаревшая или неоднозначная запись; проверьте находки "
                 "и пересоздайте через --write-baseline"
             )
-        file = entry["file"].replace("\\", "/")
+        file = fingerprint_path(entry["file"])
         fingerprints.add(f"{entry['rule_id']}|{file}|{entry['location']}")
     return fingerprints
 

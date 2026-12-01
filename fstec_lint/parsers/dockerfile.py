@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import re
+from bisect import bisect_left
+from collections import defaultdict
 from pathlib import Path
 
 from .base import BoundedReader
@@ -13,40 +15,45 @@ _HEREDOC_RE = re.compile(r"(?<!<)<<-?\s*(['\"]?)([A-Za-z_][A-Za-z0-9_]*)\1")
 HEREDOC_INSTRUCTIONS = frozenset({"RUN", "COPY", "ADD"})
 
 
-def _heredoc_body(lines: list[str], index: int, buffer: str) -> tuple[list[str], int]:
-    """Тело heredoc-ов инструкции и позиция за последним ограничителем.
+class DockerInstructions(list[dict]):
+    def __init__(self) -> None:
+        super().__init__()
+        self.comment_offsets: dict[int, int] = {}
 
-    Ограничитель не встретился до конца файла — значит '<<' было частью
-    команды ('echo "a << b"'), а не началом heredoc. Тогда возвращаем
-    исходную позицию: иначе весь остаток файла уедет в аргументы одной
-    инструкции вместе со всеми находками, которые в нём были.
-    """
-    body: list[str] = []
+
+def _heredoc_body(
+    lines: list[str], tags: dict[str, list[int]], index: int, buffer: str
+) -> tuple[list[str], int]:
+    """Locate terminators before copying any body. Failed lookaheads do not rescan."""
     cursor = index
+    spans: list[tuple[int, int]] = []
     for match in _HEREDOC_RE.finditer(buffer):
-        tag = match.group(2)
-        closed = False
-        while cursor < len(lines):
-            raw = lines[cursor]
-            cursor += 1
-            if raw.strip() == tag:
-                closed = True
-                break
-            body.append(raw.strip())
-        if not closed:
+        positions = tags.get(match.group(2), [])
+        offset = bisect_left(positions, cursor)
+        if offset >= len(positions):
             return [], index
-    return body, cursor
+        end = positions[offset]
+        spans.append((cursor, end))
+        cursor = end + 1
+    return [lines[i].strip() for start, end in spans for i in range(start, end)], cursor
 
 
-def parse_dockerfile(path: Path, scan_root: Path | None = None) -> list[dict]:
+def parse_dockerfile(path: Path, scan_root: Path | None = None) -> DockerInstructions:
     """Разбирает Dockerfile в список {instruction, args, line}.
 
     Тело heredoc приклеивается к args, а не разбирается как отдельные
     инструкции: иначе 'apt-get' из тела станет директивой APT-GET, а USER
     внутри heredoc — несуществующим переключением пользователя.
     """
-    instructions: list[dict] = []
+    instructions = DockerInstructions()
     lines = BoundedReader(scan_root or path.parent).read(path).splitlines()
+
+    tags: dict[str, list[int]] = defaultdict(list)
+    tag_pattern = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+    for number, line in enumerate(lines):
+        candidate = line.strip()
+        if tag_pattern.fullmatch(candidate):
+            tags[candidate].append(number)
 
     escape = "\\"
     directives_open = True
@@ -59,6 +66,7 @@ def parse_dockerfile(path: Path, scan_root: Path | None = None) -> list[dict]:
             directives_open = False
             continue
         if stripped.startswith("#"):
+            instructions.comment_offsets[index] = lines[index - 1].index("#")
             if directives_open:
                 directive = re.fullmatch(
                     r"#\s*(syntax|escape|check)\s*=\s*(.*?)\s*", stripped, re.IGNORECASE
@@ -86,23 +94,30 @@ def parse_dockerfile(path: Path, scan_root: Path | None = None) -> list[dict]:
         continued = match is not None
         if match is not None:
             buffer = buffer[: match.start()]
+        chunks = [buffer]
         while continued and index < len(lines):
             following = lines[index]
             index += 1
-            if not following.strip() or following.lstrip().startswith("#"):
+            if following.lstrip().startswith("#"):
+                instructions.comment_offsets[index] = following.index("#")
+                continue
+            if not following.strip():
                 continue
             match = continuation.search(following)
             continued = match is not None
             if match is not None:
                 following = following[: match.start()]
-            buffer += following
+            chunks.append(following)
 
+        buffer = "".join(chunks)
         parts = buffer.split(None, 1)
+        if not parts:
+            raise ValueError("invalid Dockerfile continuation")
         instruction = parts[0].upper()
         args = parts[1].strip() if len(parts) > 1 else ""
 
         if instruction in HEREDOC_INSTRUCTIONS:
-            body, index = _heredoc_body(lines, index, buffer)
+            body, index = _heredoc_body(lines, tags, index, buffer)
             if body:
                 args = "\n".join([args, *body])
 

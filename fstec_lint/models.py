@@ -5,6 +5,11 @@ from dataclasses import dataclass
 from enum import IntEnum
 
 
+def fingerprint_path(value: str) -> str:
+    """Normalize only native path separators; a POSIX backslash is a filename character."""
+    return value.replace(os.sep, "/") if os.sep != "/" else value
+
+
 class Severity(IntEnum):
     LOW = 1
     MEDIUM = 2
@@ -83,7 +88,7 @@ class Finding:
         Ни detail, ни line не входят: текст меняется при правках
         формулировок, номер строки — при вставке выше по файлу.
         """
-        file = (relative_file if relative_file is not None else self.relative_file()).replace(
-            "\\", "/"
+        file = fingerprint_path(
+            relative_file if relative_file is not None else self.relative_file()
         )
         return f"{self.rule.id}|{file}|{self.location}"

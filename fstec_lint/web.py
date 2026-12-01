@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import hmac
 import json
+import os
 import re
 import secrets
 import sys
@@ -12,7 +13,7 @@ import webbrowser
 from dataclasses import dataclass, replace
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib.resources import files
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from threading import Lock
 from typing import Any
 
@@ -28,6 +29,7 @@ from .engine import (
 )
 from .menu import _path, _PathInputError
 from .models import Rule
+from .parsers.compose_merge import MAX_OVERLAY_FILES, local_compose_path
 from .reporters import docx, html, json_reporter, passport, rules_catalog, sarif, text
 
 _MAX_REQUEST = 32_768
@@ -145,20 +147,27 @@ def _run_scan(query: dict[str, Any], all_rules: list[Rule]) -> Run:
         raise RequestError("С такими фильтрами нет ни одного активного правила.")
 
     compose: list[Path] = []
-    layered = _value(query, "compose")
-    for item in layered.splitlines():
-        if not item.strip():
-            continue
+    layered = [item.strip() for item in _value(query, "compose").splitlines() if item.strip()]
+    if len(layered) > MAX_OVERLAY_FILES:
+        raise RequestError(f"Укажите не более {MAX_OVERLAY_FILES} слоёв Compose.")
+    for item in layered:
         try:
-            candidate = Path(item.strip().strip('"'))
-            resolved = (root / candidate).resolve(strict=True)
-            if not root.is_dir() or not resolved.is_relative_to(root) or not resolved.is_file():
+            raw = item.strip('"')
+            windows = PureWindowsPath(raw)
+            if not root.is_dir() or (
+                os.name == "nt"
+                and any(
+                    ":" in part or PureWindowsPath(part).is_reserved()
+                    for part in windows.parts[int(bool(windows.anchor)) :]
+                )
+            ):
                 raise ValueError
+            candidate = local_compose_path(Path(raw), root)
         except (OSError, RuntimeError, ValueError):
             raise RequestError(
                 "Укажите существующие Compose-файлы внутри каталога проекта."
             ) from None
-        compose.append(resolved)
+        compose.append(candidate)
     if compose and not any(rule.target == "compose" for rule in active):
         raise RequestError("Для проверки слоёв Compose включите правила Compose.")
 

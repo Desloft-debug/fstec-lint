@@ -172,3 +172,97 @@ def test_busy_scan_has_clear_status(server: LocalServer, tmp_path: Path) -> None
     with server.lock:
         status, _, body = request(server, "POST", "/api/scan", {"path": str(tmp_path)})
     assert status == 409 and "уже выполняется" in json.loads(body)["message"]
+
+
+def test_compose_scan_accepts_normal_local_layers(server: LocalServer, tmp_path: Path) -> None:
+    base = tmp_path / "compose.yaml"
+    base.write_text("services: {app: {image: alpine:3.21}}\n", encoding="utf-8")
+    layer = tmp_path / "layer.yaml"
+    layer.write_text("services: {app: {privileged: true}}\n", encoding="utf-8")
+    data = {"path": str(tmp_path), "compose": f"{base.name}\n{layer.name}", "select": "C002"}
+    code, _, body = request(server, "POST", "/api/scan", data)
+    result = json.loads(body)
+    assert code == 200 and not result["partial"]
+    assert [item["file"] for item in result["findings"]] == [layer.name]
+
+
+def test_compose_scan_does_not_follow_layer_aliases(server: LocalServer, tmp_path: Path) -> None:
+    base = tmp_path / "compose.yaml"
+    base.write_text("services: {app: {image: alpine:3.21}}\n", encoding="utf-8")
+    link = tmp_path / "layer.yaml"
+    try:
+        link.symlink_to(base)
+    except (OSError, NotImplementedError):
+        pytest.skip("Symlinks not available")
+    data = {"path": str(tmp_path), "compose": link.name}
+    assert request(server, "POST", "/api/scan", data)[0] == 400
+
+
+@pytest.mark.parametrize("value", ["robots.txt", "/api/unknown"])
+def test_web_rejects_unknown_endpoint(server: LocalServer, value: str) -> None:
+    route = "/" + value.lstrip("/")
+    assert request(server, "POST", route)[0] == 404
+    assert request(server, "GET", route, Host="invalid.example")[0] == 403
+
+
+@pytest.mark.parametrize("raw", [b"[1]", b"{"])
+def test_request_body_is_not_a_valid_object(server: LocalServer, raw: bytes) -> None:
+    conn = HTTPConnection("127.0.0.1", server.server_port, timeout=4)
+    try:
+        conn.request(
+            "POST",
+            "/api/scan",
+            raw,
+            {
+                "Content-Type": "application/json",
+                "Origin": server.origin,
+                "X-Fstec-Key": server.token,
+            },
+        )
+        response = conn.getresponse()
+        assert response.status == 400
+        assert "message" in json.loads(response.read())
+    finally:
+        conn.close()
+
+
+def test_web_startup_with_and_without_browser(monkeypatch, capsys) -> None:
+    from fstec_lint import web
+    from fstec_lint.cli import main
+
+    calls = []
+
+    class Server:
+        launch_url = "http://127.0.0.1:1234/"
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_):
+            pass
+
+        def serve_forever(self):
+            raise KeyboardInterrupt
+
+    def open_browser(url):
+        calls.append(url)
+        raise web.webbrowser.Error("unavailable")
+
+    monkeypatch.setattr(web, "LocalServer", Server)
+    monkeypatch.setattr(web.webbrowser, "open", open_browser)
+    assert main(["web", "--no-browser"]) == 0
+    assert calls == []
+    assert main(["web"]) == 0
+    assert calls == [Server.launch_url]
+    assert Server.launch_url in capsys.readouterr().out
+
+
+def test_web_startup_reports_bind_error(monkeypatch, capsys) -> None:
+    from fstec_lint import web
+
+    def unavailable():
+        raise OSError("inaccessible")
+
+    monkeypatch.setattr(web, "LocalServer", unavailable)
+    assert web.main(["--no-browser"]) == 2
+    assert "не удалось запустить" in capsys.readouterr().err

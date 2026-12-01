@@ -49,7 +49,11 @@ runs:
       # mutable ref a second time. The caller must trust the selected Action.
       run: |
         set -eu
-        python -m pip install -c "$ACTION_PATH/constraints.txt" -- "$ACTION_PATH"
+        umask 077
+        install_dir="$(mktemp -d "${RUNNER_TEMP:?}/fstec-lint-install.XXXXXXXX")"
+        trap 'rmdir -- "$install_dir" 2>/dev/null || true' EXIT
+        cd -- "$install_dir"
+        python -I -m pip install -c "$ACTION_PATH/constraints.txt" -- "$ACTION_PATH"
         python -I -m fstec_lint --version
 
     - name: Run fstec-lint
