@@ -171,7 +171,7 @@ def test_production_only_baseline_roundtrip_preserves_new_findings(tmp_path, mon
         "findings": [
             {
                 "rule_id": "C002",
-                "file": str(Path("production/docker-compose.yml")),
+                "file": "production/docker-compose.yml",
                 "location": "service:db",
             }
         ],
