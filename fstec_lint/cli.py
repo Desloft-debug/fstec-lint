@@ -28,8 +28,9 @@ def build_parser() -> argparse.ArgumentParser:
         prog="fstec-lint",
         description=(
             "Статический аудит инфраструктуры (Docker Compose, Dockerfile, "
-            "PostgreSQL, sshd_config, systemd). Меню: fstec-lint menu. Привязка к мерам "
-            "защиты ФСТЭК (приказ №21 / приказ №117, заменивший №17)."
+            "PostgreSQL, sshd_config, systemd). Интерфейс: fstec-lint web. "
+            "Консоль: fstec-lint menu. Привязка к мерам защиты ФСТЭК "
+            "(приказ №21 / приказ №117, заменивший №17)."
         ),
     )
     parser.add_argument(
@@ -196,10 +197,29 @@ def _write(output: str, destination: str | None) -> None:
 
 def _run(argv: list[str] | None) -> int:
     argv = sys.argv[1:] if argv is None else argv
-    if argv == ["menu"] or (not argv and sys.stdin.isatty() and sys.stdout.isatty()):
+    if (
+        argv[:1] == ["menu"]
+        and (len(argv) == 1 or argv[1].split("=", 1)[0] in {"--theme", "--help", "-h"})
+    ) or (not argv and sys.stdin.isatty() and sys.stdout.isatty()):
         from .menu import run_menu
+        from .menu_view import THEMES
 
-        return run_menu(lambda path: scan(path, inline_exceptions=False, strict_scope=True))
+        menu_parser = argparse.ArgumentParser(prog="fstec-lint menu")
+        menu_parser.add_argument(
+            "--theme",
+            choices=THEMES,
+            default="auto",
+            help="оформление консоли: авто, светлое, тёмное или без цвета",
+        )
+        options = menu_parser.parse_args(argv[1:])
+        return run_menu(
+            lambda path: scan(path, inline_exceptions=False, strict_scope=True),
+            theme=options.theme,
+        )
+    if argv == ["web"] or (argv[:1] == ["web"] and argv[1] in {"--no-browser", "--help", "-h"}):
+        from .web import main as web_main
+
+        return web_main(argv[1:])
     if argv[:1] == ["history"]:
         return history.main(argv[1:])
     args = build_parser().parse_args(argv)

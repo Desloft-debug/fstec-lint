@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>fstec-lint</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/app.css">
+<script src="/app.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">К содержанию</a>
+<header class="top">
+  <div class="brand">
+    <svg aria-hidden="true" viewBox="0 0 32 32" width="32" height="32"><rect width="32" height="32" rx="9"/><path d="m9 12 4 4-4 4m7 0h7"/></svg>
+    <strong>fstec-lint</strong><span id="version" class="version"></span>
+  </div>
+  <label class="theme"><span>Тема</span>
+    <select id="theme"><option value="auto">Системная</option><option value="light">Светлая</option><option value="dark">Тёмная</option></select>
+  </label>
+</header>
+<div class="layout">
+  <nav aria-label="Разделы" class="navigation">
+    <a href="#setup" data-tab="setup"><span aria-hidden="true">01</span> Новая проверка</a>
+    <a href="#results" data-tab="results"><span aria-hidden="true">02</span> Результат</a>
+    <a href="#rules" data-tab="rules"><span aria-hidden="true">03</span> Правила</a>
+  </nav>
+  <main id="main" tabindex="-1">
+    <div id="session-error" class="notice error" role="alert" hidden></div>
+    <section id="setup" class="view" aria-labelledby="setup-title">
+      <h1 id="setup-title">Новая проверка</h1>
+      <p class="lede">Проверьте конфигурацию отдельного файла или проекта целиком.</p>
+      <form id="scan-form">
+        <div class="surface form-panel">
+          <div class="path-field">
+            <label for="path">Путь к файлу или каталогу</label>
+            <input id="path" name="path" type="text" placeholder="C:\Projects\my-app" required maxlength="4096" spellcheck="false" autocomplete="off">
+          </div>
+          <details class="advanced">
+            <summary>Параметры проверки</summary>
+            <div class="config">
+              <div class="field"><label for="select">Проверять правила</label><input id="select" placeholder="C001, D0*" maxlength="4096" spellcheck="false"></div>
+              <div class="field"><label for="ignore">Исключить правила</label><input id="ignore" placeholder="C017" maxlength="4096" spellcheck="false"></div>
+              <div class="field"><label for="exclude">Исключить пути</label><input id="exclude" placeholder="vendor/*, tmp/*" maxlength="4096" spellcheck="false"></div>
+              <div class="field"><label for="compose">Слои Compose</label><textarea id="compose" rows="2" maxlength="4096" spellcheck="false" placeholder="Один путь на строку, в порядке наложения"></textarea></div>
+              <div class="field"><label for="uz">Уровень защищённости ПДн</label><select id="uz"><option value="">Без фильтра</option><option>1</option><option>2</option><option>3</option><option>4</option></select></div>
+              <div class="field"><label for="gis">Класс ГИС для отчёта</label><select id="gis"><option value="">Не указан</option><option value="1">К1</option><option value="2">К2</option><option value="3">К3</option></select></div>
+              <div class="toggles">
+                <label><input type="checkbox" id="strict" checked> Отмечать неопределённые настройки как непроверенные</label>
+                <label><input type="checkbox" id="production"> Пропускать вложенные тесты и примеры</label>
+                <label><input type="checkbox" id="inline"> Учитывать исключения в комментариях</label>
+              </div>
+            </div>
+          </details>
+          <div class="runbar"><button type="submit" class="primary" id="submit" disabled>Проверить</button><span id="scan-status" role="status"></span></div>
+          <p id="scan-error" class="notice error" role="alert" hidden></p>
+        </div>
+      </form>
+    </section>
+    <section id="results" class="view" aria-labelledby="results-title" hidden>
+      <div class="section-top"><div><h1 id="results-title" tabindex="-1">Результат</h1><p class="lede" id="result-name"></p></div>
+        <form id="export-form" class="export" hidden>
+          <label class="sr-only" for="format">Формат отчёта</label>
+          <select id="format"><option value="html">HTML</option><option value="docx">DOCX</option><option value="text">TXT</option><option value="json-context">JSON с контекстом</option><option value="json">JSON</option><option value="sarif">SARIF</option><option value="passport">Паспорта TXT</option></select>
+          <button class="primary" id="export-button">Скачать отчёт</button>
+        </form>
+      </div>
+      <p id="expired-finding" class="notice" role="status" hidden>Эта находка относится к другой проверке. Ниже последний результат этого сеанса.</p>
+      <p id="export-error" class="notice error" role="alert" hidden></p>
+      <div id="empty-result" class="surface placeholder">Сначала запустите <a href="#setup">новую проверку</a>.</div>
+      <div id="result-body" hidden>
+        <div class="result-summary surface">
+          <p id="completeness" class="status"></p>
+          <div class="scope"><span>Файлов на входе <b id="file-total"></b></span><span>Находок <b id="finding-total"></b></span><span id="suppression"></span></div>
+        </div>
+        <div id="severity-cards" class="metrics" aria-label="Фильтр по серьёзности"></div>
+        <details id="diagnostics" class="surface secondary" hidden>
+          <summary id="diagnostic-title"></summary>
+          <ul id="diagnostic-list"></ul>
+        </details>
+        <section class="surface findings" aria-labelledby="findings-title">
+          <div class="panel-title"><h2 id="findings-title">Находки</h2><span id="list-count" role="status"></span></div>
+          <div class="filters">
+            <div class="field"><label for="search">Поиск</label><input id="search" type="search" placeholder="Правило, файл или текст"></div>
+            <div class="field"><label for="filter-file">Файл</label><select id="filter-file"><option value="">Все файлы</option></select></div>
+            <button type="button" id="reset-filter">Сбросить фильтры</button>
+          </div>
+          <div id="finding-list"></div>
+          <div class="pager" id="pager" hidden>
+            <button id="previous" type="button">Назад</button><span id="page-label"></span><button id="next" type="button">Далее</button>
+          </div>
+        </section>
+        <details class="surface secondary"><summary>Границы проверки</summary><p id="limitation"></p></details>
+      </div>
+    </section>
+    <section id="rules" class="view" aria-labelledby="rules-title" hidden>
+      <h1 id="rules-title">Правила</h1>
+      <p class="lede">Условия проверок, рекомендации и меры ФСТЭК.</p>
+      <div class="surface findings">
+        <div class="filters catalogue">
+          <div class="field"><label for="rule-search">Поиск по правилам</label><input id="rule-search" type="search" placeholder="Например, C001 или PostgreSQL"></div>
+          <div class="field"><label for="rule-target">Тип конфигурации</label><select id="rule-target"><option value="">Все типы</option></select></div>
+        </div>
+        <p id="rule-count" role="status"></p>
+        <div id="rule-list"></div>
+      </div>
+    </section>
+  </main>
+</div>
+</body>
+</html>
