@@ -131,6 +131,7 @@ class ScanResult:
     files_checked: int = 0
     coverage: dict[str, dict[str, int]] | None = None
     declared_gis_class: str | None = None
+    baseline_suppressed: int = 0
 
 
 def _record(

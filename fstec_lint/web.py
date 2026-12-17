@@ -31,6 +31,7 @@ from .menu import _path, _PathInputError
 from .models import Rule
 from .parsers.compose_merge import MAX_OVERLAY_FILES, local_compose_path
 from .reporters import docx, html, json_reporter, passport, rules_catalog, sarif, text
+from .reporters._evidence import notes as evidence_notes
 
 _MAX_REQUEST = 32_768
 _ASSETS = {
@@ -67,6 +68,7 @@ class Run:
             "id": self.id,
             "name": self.name,
             "rule_count": len(self.rules),
+            "evidence_notes": evidence_notes(item.rule.id for item in self.report.findings),
             **result,
         }
 

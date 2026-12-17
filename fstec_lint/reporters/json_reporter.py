@@ -5,6 +5,7 @@ from collections.abc import Sequence
 from typing import TYPE_CHECKING
 
 from ..models import Finding, Rule
+from . import _evidence
 from ._common import ERROR_MESSAGE, relative_file, report_data
 from ._regulatory import reference_context
 
@@ -59,6 +60,7 @@ def render(
                 "partial": bool(data.errors),
                 "files_checked": data.files_checked,
                 "suppressed": data.suppressed,
+                "baseline_suppressed": data.baseline_suppressed,
                 "coverage": {
                     "unit": "rule_and_input_file",
                     "includes_suppressed_findings": True,
@@ -76,6 +78,7 @@ def render(
                     rule.id: reference_context(rule, result.declared_gis_class)
                     for rule in active_rules
                 },
+                "evidence_guidance": _evidence.guidance(item.rule.id for item in findings),
                 "limitations": data.notes()[-1],
             },
             ensure_ascii=False,

@@ -154,6 +154,9 @@ function buildResult(result) {
   run = result;
   $("empty-result").hidden = Boolean(run);
   for (const id of ["export-form", "result-body"]) $(id).hidden = !run;
+  const notes = Array.isArray(run?.evidence_notes) ? run.evidence_notes : [];
+  $("evidence").hidden = !notes.length;
+  $("evidence-list").replaceChildren(...notes.map(note => el("li", note)));
   if (!run) return;
   $("result-name").textContent = run.name;
   $("file-total").textContent = run.files_checked;

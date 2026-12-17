@@ -26,7 +26,7 @@ NORMATIVE_VALUE = 1.0
 
 @dataclass(frozen=True)
 class Indicator:
-    """Частный показатель безопасности k(j,i) из таблицы 1 Методики."""
+    """Сокращённый указатель k(j,i), не полный критерий таблицы 1 Методики."""
 
     group: int
     number: int
