@@ -22,7 +22,15 @@ def render(findings: list[Finding] | ScanResult) -> str:
     data = report_data(findings)
     findings = data.findings
     if not findings:
-        return "\n".join(["fstec-lint: нарушений не найдено.", *map(visible, data.notes())])
+        if data.errors:
+            status = "проверка неполная; в обработанной части находок нет."
+        elif data.has_context and not data.files_checked:
+            status = "нет файлов для проверки."
+        elif data.has_context:
+            status = "в отчёте нет находок."
+        else:
+            status = "нарушений не найдено."
+        return "\n".join([f"fstec-lint: {status}", *map(visible, data.notes())])
 
     lines: list[str] = []
     counts = {s: 0 for s in Severity}

@@ -14,6 +14,7 @@ from .menu_view import NAMES, THEMES, Theme, Tone, View, console_mode
 from .models import Severity
 from .output import visible, write_report
 from .reporters._common import LIMITATIONS
+from .reporters._evidence import notes as evidence_notes
 
 if TYPE_CHECKING:
     from .engine import ScanResult
@@ -140,6 +141,8 @@ def _report(result: ScanResult, *, base: Path) -> str:
         lines.append("\nНе удалось полностью проверить:")
         labels = sorted({_file_label(error.file, base) for error in result.errors})
         lines.extend(f"  {label}" for label in labels)
+    lines.extend(["", "Что подтвердить вручную:"])
+    lines.extend(map(visible, evidence_notes(finding.rule.id for finding in result.findings)))
     lines.extend(["", LIMITATIONS])
     return "\n".join(lines)
 

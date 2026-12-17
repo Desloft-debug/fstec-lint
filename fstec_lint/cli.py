@@ -349,6 +349,7 @@ def _run(argv: list[str] | None) -> int:
             return 3
         return 0
 
+    baseline_suppressed = 0
     if args.baseline:
         try:
             known = baseline_module.load(
@@ -358,14 +359,15 @@ def _run(argv: list[str] | None) -> int:
             )
         except baseline_module.BaselineError as exc:
             raise UsageError(str(exc)) from exc
-        findings, suppressed = baseline_module.apply(findings, known)
-        if suppressed:
-            print(f"fstec-lint: подавлено baseline-ом: {suppressed}", file=sys.stderr)
+        findings, baseline_suppressed = baseline_module.apply(findings, known)
+        if baseline_suppressed:
+            print(f"fstec-lint: подавлено baseline-ом: {baseline_suppressed}", file=sys.stderr)
 
     report_result = ScanResult(
         findings=findings,
         errors=result.errors,
         suppressed=result.suppressed,
+        baseline_suppressed=baseline_suppressed,
         files_checked=result.files_checked,
         coverage=result.coverage,
         declared_gis_class="К" + args.gis_class if args.gis_class else None,

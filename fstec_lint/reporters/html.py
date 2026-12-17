@@ -86,7 +86,7 @@ def render(findings: list[Finding] | ScanResult, title: str = "fstec-lint report
         status, status_class = "Сведения о полноте отсутствуют", "partial"
     scope = f" · Файлов передано на проверку: {data.files_checked}" if data.has_context else ""
     rows = "".join(_row(f, f"row-{i}") for i, f in enumerate(findings, 1)) or (
-        '<tr><td colspan="7" class="empty">Нарушений не найдено</td></tr>'
+        '<tr><td colspan="7" class="empty">В отчёте нет находок</td></tr>'
     )
 
     return f"""<!doctype html>

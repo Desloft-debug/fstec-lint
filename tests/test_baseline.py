@@ -115,7 +115,8 @@ def test_cli_write_then_use_baseline_silences_everything(tmp_path, monkeypatch, 
         == 0
     )
     captured = capsys.readouterr()
-    assert "нарушений не найдено" in captured.out
+    assert "в отчёте нет находок" in captured.out
+    assert "Подавлено baseline:" in captured.out
     assert "подавлено baseline-ом" in captured.err
 
 

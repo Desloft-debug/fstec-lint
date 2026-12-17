@@ -8,6 +8,7 @@ from urllib.parse import quote
 
 from .. import __version__
 from ..models import Finding, Severity
+from . import _evidence
 from ._common import report_data
 from ._regulatory import reference_context
 
@@ -112,7 +113,11 @@ def render(findings: list[Finding] | ScanResult) -> str:
     if supplied_class is not None:
         run["properties"]["declared_gis_class"] = supplied_class
     if data.has_context:
+        run["properties"]["evidence_guidance"] = _evidence.guidance(
+            item.rule.id for item in findings
+        )
         run["properties"]["inlineSuppressed"] = data.suppressed
+        run["properties"]["baselineSuppressed"] = data.baseline_suppressed
         run["invocations"] = [
             {
                 "executionSuccessful": not data.errors,
