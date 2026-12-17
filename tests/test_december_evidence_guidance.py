@@ -49,13 +49,19 @@ def test_menu_saves_same_evidence_as_reports(tmp_path):
     result = scan(project, select=["S002"])
     destination = tmp_path / "report.txt"
     output = Terminal()
-    assert run_menu(
-        lambda _: result, stdin=Terminal(f"{project}\n{destination}\n"), stdout=output
-    ) == 0
+    assert (
+        run_menu(lambda _: result, stdin=Terminal(f"{project}\n{destination}\n"), stdout=output)
+        == 0
+    )
     saved = destination.read_text(encoding="utf-8")
     assert saved in output.getvalue()
-    for fragment in ("ГОСТ Р 70262.3-2026", "240/92/8441", "сервисам, доступным из Интернета",
-                     "более 30 дней", "МЭ типов А и Б"):
+    for fragment in (
+        "ГОСТ Р 70262.3-2026",
+        "240/92/8441",
+        "сервисам, доступным из Интернета",
+        "более 30 дней",
+        "МЭ типов А и Б",
+    ):
         assert fragment in saved
 
 

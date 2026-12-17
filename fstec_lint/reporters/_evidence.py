@@ -51,9 +51,7 @@ _KZI = {
 
 def guidance(rule_ids: Iterable[str]) -> dict:
     """Return curated prompts only, with no input data or policy verdict."""
-    prompts = {
-        rule: _AUTH_PROMPTS[rule] for rule in sorted(set(rule_ids) & _AUTH_PROMPTS.keys())
-    }
+    prompts = {rule: _AUTH_PROMPTS[rule] for rule in sorted(set(rule_ids) & _AUTH_PROMPTS.keys())}
     result: dict[str, dict] = {"kzi": {**_KZI, "indicators": list(_KZI["indicators"])}}
     if prompts:
         result["authentication"] = {
@@ -74,8 +72,7 @@ def notes(rule_ids: Iterable[str]) -> list[str]:
     kzi = info["kzi"]
     lines = [
         "Кзи, сообщение ФСТЭК № 240/92/8441 (если применяется): "
-        "взаимодействие с интернетом не определено. "
-        + kzi["limitation"],
+        "взаимодействие с интернетом не определено. " + kzi["limitation"],
         "Если взаимодействия нет: " + kzi["no_interaction"],
         "Если взаимодействие есть: " + kzi["interaction"],
         "k32: " + kzi["k32_evidence"],
